@@ -101,6 +101,26 @@ function konfetti() {
   }
 }
 
+// ---------- Kalender ----------
+let kal = { pid: null, monat: '', tag: null }; // angezeigter Monat und gewählter Tag
+function kalender(pid) {
+  const [j, m] = kal.monat.split('-').map(Number);
+  const leer = (new Date(j, m - 1, 1).getDay() + 6) % 7, tage = new Date(j, m, 0).getDate();
+  const l = trainingsVon(pid), imMonat = l.filter(t => t.datum.startsWith(kal.monat)).length;
+  let felder = '<span></span>'.repeat(leer);
+  for (let d = 1; d <= tage; d++) {
+    const iso = `${kal.monat}-${zwei(d)}`, t = l.filter(x => x.datum === iso);
+    const klassen = [t.length ? 'da' : '', iso === heute() ? 'heute' : '', iso === kal.tag ? 'wahl' : ''].join(' ');
+    felder += `<button class="${klassen}" data-a="tag" data-id="${iso}" ${!t.length && iso > heute() ? 'disabled' : ''}
+      aria-label="${datumText(iso)}${t.length ? ', trainiert' : ''}">${d}${t.some(x => x.morgens) ? '<i>☀</i>' : ''}</button>`;
+  }
+  return `<div class="karte">
+    <div class="zeile"><button class="klein" data-a="monat" data-i="-1" aria-label="Voriger Monat">‹</button>
+      <div class="f" style="text-align:center"><b>${new Date(j, m - 1).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</b><div class="grau">${imMonat} Training${imMonat === 1 ? '' : 's'}</div></div>
+      <button class="klein" data-a="monat" data-i="1" aria-label="Nächster Monat">›</button></div>
+    <div class="kalender">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(t => `<span>${t}</span>`).join('')}${felder}</div></div>`;
+}
+
 // ---------- Ansichten ----------
 let ansicht = ['start'];
 function zeige(...a) { ansicht = a; clearInterval(takt); VIEWS[a[0]](a[1]); window.scrollTo(0, 0); }
@@ -184,11 +204,15 @@ const VIEWS = {
   },
 
   verlauf(pid) {
-    const p = programm(pid), l = trainingsVon(pid), best = bestzeit(pid);
+    const p = programm(pid), alle = trainingsVon(pid), best = bestzeit(pid);
+    if (kal.pid !== pid) kal = { pid, monat: heute().slice(0, 7), tag: null };
+    const l = kal.tag ? alle.filter(t => t.datum === kal.tag) : alle;
     app.innerHTML = `${zurueckKnopf('start')}<h1>${esc(p.name)}</h1>
-    <div class="karte"><div class="grau">Bestzeit · ${l.length} Trainings</div><div class="uhr">${best ? zeit(best) : '–'}</div></div>
+    <div class="karte"><div class="grau">Bestzeit · ${alle.length} Trainings</div><div class="uhr">${best ? zeit(best) : '–'}</div></div>
+    ${kalender(pid)}
     ${kurve(pid)}
     <button class="breit" data-a="geh" data-z="nachtragen" data-id="${pid}" style="margin-bottom:10px">+ Zeit nachtragen</button>
+    ${kal.tag ? `<button class="breit" data-a="alleTage" style="margin:0 0 10px">${datumText(kal.tag)} · alle anzeigen</button>` : ''}
     ${l.map(t => `<div class="karte zeile"><div class="f"><b>${zeit(t.sekunden)}</b>${t.sekunden === best ? ' 🏆' : ''}
       <div class="grau">${datumText(t.datum)}${t.morgens ? ' · morgens' : ''}</div>${t.notiz ? `<div>${esc(t.notiz)}</div>` : ''}</div>
       <button class="klein" data-a="geh" data-z="aendern" data-id="${t.id}" aria-label="Ändern">✎</button>
@@ -344,12 +368,25 @@ function weiter() {
 }
 
 // ---------- Aktionen ----------
+// Verlauf neu zeichnen, ohne nach oben zu springen
+function neuZeichnen() { const y = window.scrollY; VIEWS.verlauf(kal.pid); window.scrollTo(0, y); }
 let entwurf = null;
 const merkeName = () => { entwurf.name = $('#pname').value; };
 function editorNeu() { const y = window.scrollY; VIEWS.editor(); window.scrollTo(0, y); }
 
 const AKTION = {
-  geh: (b) => zeige(b.dataset.z, b.dataset.id),
+  geh: (b) => { if (ansicht[0] === 'start') kal.pid = null; zeige(b.dataset.z, b.dataset.id); },
+  monat(b) {
+    const [j, m] = kal.monat.split('-').map(Number), d = new Date(j, m - 1 + Number(b.dataset.i), 1);
+    kal.monat = `${d.getFullYear()}-${zwei(d.getMonth() + 1)}`; kal.tag = null; neuZeichnen();
+  },
+  tag(b) {
+    const iso = b.dataset.id;
+    if (trainingsVon(kal.pid).some(t => t.datum === iso)) { kal.tag = kal.tag === iso ? null : iso; return neuZeichnen(); }
+    formular({ programmId: kal.pid, datum: iso, morgens: false, notiz: '' }); // leerer Tag: nachtragen
+    ansicht = ['nachtragen', kal.pid]; window.scrollTo(0, 0);
+  },
+  alleTage() { kal.tag = null; neuZeichnen(); },
   uebungNeu() {
     const name = $('#uname').value.trim(); if (!name) return;
     daten.uebungen.push({ id: id(), name, art: $('#uart').value, favorit: false });
@@ -428,7 +465,7 @@ const AKTION = {
     Object.assign(t, { datum: $('#fd').value, morgens: $('#fm').checked, notiz: $('#fn').value.trim() });
     if (t.id) daten.trainings[daten.trainings.findIndex(x => x.id === t.id)] = t;
     else daten.trainings.push({ summe: summen(programm(t.programmId).schritte), ...t, id: id() });
-    speichern();
+    speichern(); kal = { pid: t.programmId, monat: t.datum.slice(0, 7), tag: null };
     if (warFertig) { lauf = null; laufSpeichern(); }
     zeige('verlauf', t.programmId);
   },
