@@ -9,39 +9,60 @@
 <link rel="icon" href="icon-192.png">
 <style>
 /* Farben folgen der Handy-Einstellung (hell/dunkel) */
-:root{--bg:#f3f4f6;--karte:#fff;--text:#111827;--grau:#6b7280;--linie:#e5e7eb;--akzent:#1d4ed8;--auf:#fff;--rot:#b91c1c}
-@media (prefers-color-scheme:dark){:root{--bg:#0b0f17;--karte:#171d29;--text:#f3f4f6;--grau:#9ca3af;--linie:#2b3445;--akzent:#60a5fa;--auf:#0b0f17;--rot:#f87171}}
+:root{--bg:#f4f2ef;--karte:#fff;--feld:#eeebe6;--text:#17141f;--grau:#6f6a7a;--linie:#e4e0da;--akzent:#e8470c;--akzent2:#e11d74;--auf:#fff;--rot:#c01c2c;--gut:#047857;--schatten:0 8px 24px rgba(40,20,60,.08)}
+@media (prefers-color-scheme:dark){:root{--bg:#0e0c14;--karte:#1a1724;--feld:#262233;--text:#f6f4fa;--grau:#a29db3;--linie:#2c2839;--akzent:#ff7a2f;--akzent2:#ff3d8b;--rot:#ff7b86;--gut:#34d399;--schatten:none}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--bg);color:var(--text);font:17px/1.4 system-ui,sans-serif}
 main{max-width:520px;margin:0 auto;padding:16px 16px calc(32px + env(safe-area-inset-bottom))}
-h1{font-size:26px;margin:4px 0 16px}h2{font-size:18px;margin:24px 0 8px}
-.karte{background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:14px;margin-bottom:10px}
+h1{font-size:30px;font-weight:800;letter-spacing:-.02em;margin:8px 0 18px}
+h2{font-size:13px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--grau);margin:26px 4px 10px}
+.karte{background:var(--karte);border-radius:22px;padding:16px;margin-bottom:12px;box-shadow:var(--schatten)}
 .zeile{display:flex;gap:8px;align-items:center}.zeile>.f{flex:1;min-width:0;overflow-wrap:anywhere}
 .grau{color:var(--grau);font-size:15px}
-button,input,select,textarea{font:inherit;color:inherit;border-radius:10px;border:1px solid var(--linie);background:var(--karte);padding:10px 12px;min-height:46px}
+button,input,select,textarea{font:inherit;color:inherit;border-radius:14px;border:0;background:var(--feld);padding:11px 14px;min-height:48px}
 input,select,textarea{width:100%}
-input[type=checkbox]{width:24px;min-height:24px;height:24px;margin:0}
-label{display:block;margin:10px 0 4px;font-size:15px;color:var(--grau)}
-label.haken{display:flex;gap:10px;align-items:center;color:var(--text);font-size:17px;margin:14px 0}
-button{cursor:pointer}
-.haupt{background:var(--akzent);border-color:var(--akzent);color:var(--auf);font-weight:600}
-.breit{width:100%;margin-top:10px}
-.rot{color:var(--rot)}
+input[type=checkbox]{width:24px;min-height:24px;height:24px;margin:0;accent-color:var(--akzent)}
+label{display:block;margin:12px 0 5px;font-size:14px;color:var(--grau)}
+label.haken{display:flex;gap:12px;align-items:center;color:var(--text);font-size:17px;margin:14px 0}
+button{cursor:pointer;font-weight:600;transition:transform .08s}
+button:active:not(:disabled){transform:scale(.97)}
+.haupt{background:linear-gradient(120deg,var(--akzent),var(--akzent2));color:var(--auf);font-weight:700}
+.breit{width:100%;margin-top:12px}
+.gross{min-height:58px;font-size:20px;border-radius:18px}
+.rot{color:var(--rot)}.gut{color:var(--gut);font-weight:700}
 .klein{min-width:46px;padding:8px}
+/* Startseite */
+.kopf{background:linear-gradient(135deg,var(--akzent),var(--akzent2));color:#fff;border-radius:28px;padding:22px 20px 16px}
+.kopf h1{margin:0 0 16px;font-size:38px;font-style:italic;font-weight:900;text-transform:uppercase;line-height:1}
+.kopf h1 span{display:block;opacity:.85}
+.werte{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;font-size:12px}
+.werte div{background:rgba(0,0,0,.18);border-radius:14px;padding:8px 2px}.werte b{display:block;font-size:24px}
+.titel{font-size:22px;font-weight:800;overflow-wrap:anywhere}
+.best{text-align:right;font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
+.best span{display:block;font-size:12px;font-weight:600;color:var(--grau);text-transform:uppercase;letter-spacing:.08em}
+.leise{margin-top:8px}.leise button{background:none;color:var(--grau);min-height:40px}
+.neu{background:none;border:2px dashed var(--linie);color:var(--grau);margin:0}
+.kacheln{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px}
+.kacheln button{background:var(--karte);box-shadow:var(--schatten);padding:14px 4px;font-size:14px;border-radius:20px}
+.kacheln i{display:block;font-style:normal;font-size:28px;margin-bottom:4px}
 /* Workout-Ansicht: füllt den ganzen Bildschirm */
 .lauf{display:flex;flex-direction:column;min-height:calc(100dvh - 48px);text-align:center}
-.uhr{font-size:44px;font-weight:700;font-variant-numeric:tabular-nums}
-.mitte{flex:1;display:flex;flex-direction:column;justify-content:center;overflow-wrap:anywhere}
-.riesig{font-size:96px;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums}
-.name{font-size:32px;font-weight:600}
-.weiter{min-height:130px;font-size:30px;width:100%}
+.uhr{font-size:46px;font-weight:800;font-variant-numeric:tabular-nums}
+.mitte{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;overflow-wrap:anywhere}
+.ring{width:min(68vw,260px,34dvh);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--akzent),var(--akzent2) var(--p,0%),var(--feld) 0);margin-bottom:14px}
+.ring>div{width:88%;aspect-ratio:1;border-radius:50%;background:var(--bg);display:grid;place-items:center}
+.riesig{font-size:clamp(48px,18vw,76px);font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
+.name{font-size:32px;font-weight:800}
+.weiter{min-height:120px;font-size:32px;width:100%;border-radius:32px}
 .zeile>button.f{padding:8px 4px;overflow-wrap:normal}
-.gut{color:var(--gut);font-weight:600}.abstand{font-size:20px;font-weight:700;margin-top:8px}
-:root{--gut:#047857}@media (prefers-color-scheme:dark){:root{--gut:#34d399}}
+.abstand{font-size:18px;font-weight:700;margin-top:10px}
+progress{width:100%;height:6px;appearance:none;border:0;margin:6px 0}
+progress::-webkit-progress-bar{background:var(--feld);border-radius:3px}
+progress::-webkit-progress-value{background:var(--akzent);border-radius:3px}
+/* Erfolge */
 .raster{display:grid;grid-template-columns:1fr 1fr;gap:10px;text-align:center}.raster .karte{margin:0}.offen{opacity:.45}
 .konfetti{position:fixed;top:-12px;width:9px;height:14px;pointer-events:none;animation:fall 2.5s linear forwards}
 @keyframes fall{to{transform:translateY(105vh) rotate(720deg)}}
-progress{width:100%;height:8px;accent-color:var(--akzent)}
 </style>
 </head>
 <body>

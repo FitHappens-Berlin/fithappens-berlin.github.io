@@ -107,21 +107,29 @@ function zeige(...a) { ansicht = a; clearInterval(takt); VIEWS[a[0]](a[1]); wind
 
 const VIEWS = {
   start() {
-    app.innerHTML = `<h1>Fit happens</h1>
-    ${daten.programme.map(p => `<div class="karte">
-      <b>${esc(p.name)}</b>
-      <div class="grau">${p.schritte.length} Schritte · Bestzeit ${bestzeit(p.id) ? zeit(bestzeit(p.id)) : '–'}</div>
-      <button class="haupt breit" data-a="start" data-id="${p.id}">Starten</button>
-      <div class="zeile" style="margin-top:8px">
+    const n = daten.trainings.length;
+    const d = new Date(); d.setDate(d.getDate() - (d.getDay() + 6) % 7); // Montag dieser Woche
+    const montag = `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}`;
+    const woche = daten.trainings.filter(t => t.datum >= montag && t.datum <= heute()).length;
+    app.innerHTML = `<header class="kopf">
+      <h1>Fit <span>happens</span></h1>
+      <div class="werte"><div><b>${woche}</b>diese Woche</div><div><b>${n}</b>Trainings</div><div><b>${abzeichen().filter(x => x[3]).length}</b>Abzeichen</div></div>
+    </header>
+    <h2>Deine Programme</h2>
+    ${daten.programme.map(p => { const best = bestzeit(p.id); return `<div class="karte programm">
+      <div class="zeile"><div class="f"><div class="titel">${esc(p.name)}</div><div class="grau">${p.schritte.length} Schritte</div></div>
+        <div class="best"><span>Bestzeit</span>${best ? zeit(best) : '–'}</div></div>
+      <button class="haupt breit gross" data-a="start" data-id="${p.id}">▶ Starten</button>
+      <div class="zeile leise">
         <button class="f" data-a="geh" data-z="verlauf" data-id="${p.id}">Verlauf</button>
         <button class="f" data-a="bearbeiten" data-id="${p.id}">Bearbeiten</button>
-      </div></div>`).join('') || '<p class="grau">Noch kein Programm. Lege zuerst deine Übungen an, dann ein Programm.</p>'}
-    <button class="breit" data-a="bearbeiten">+ Neues Programm</button>
-    <button class="breit" data-a="export">⬇ Sicherung herunterladen</button>
-    <p class="grau" style="text-align:center;margin:4px 0 0">${daten.gesichert ? 'Zuletzt gesichert: ' + datumText(daten.gesichert) : 'Noch nie gesichert'}</p>
-    <button class="breit" data-a="geh" data-z="erfolge">🏅 Erfolge</button>
-    <button class="breit" data-a="geh" data-z="uebungen">Übungen</button>
-    <button class="breit" data-a="geh" data-z="sicherung">Sicherung &amp; alte Zeiten</button>`;
+      </div></div>`; }).join('') || '<p class="grau">Noch kein Programm. Lege zuerst deine Übungen an, dann ein Programm.</p>'}
+    <button class="breit neu" data-a="bearbeiten">+ Neues Programm</button>
+    <nav class="kacheln">
+      <button data-a="geh" data-z="erfolge"><i>🏅</i>Erfolge</button>
+      <button data-a="geh" data-z="uebungen"><i>🏋️</i>Übungen</button>
+      <button data-a="geh" data-z="sicherung"><i>💾</i>Sicherung</button>
+    </nav>`;
   },
 
   erfolge() {
@@ -202,7 +210,7 @@ const VIEWS = {
 
   sicherung() {
     app.innerHTML = `${zurueckKnopf('start')}<h1>Sicherung &amp; alte Zeiten</h1>
-    <div class="karte"><b>Sicherung</b><div class="grau">Die Daten liegen nur auf diesem Handy. Lade ab und zu eine Sicherung herunter.</div>
+    <div class="karte"><b>Sicherung</b><div class="grau">Die Daten liegen nur auf diesem Handy. Lade ab und zu eine Sicherung herunter.<br>${daten.gesichert ? 'Zuletzt gesichert: ' + datumText(daten.gesichert) : 'Noch nie gesichert'}</div>
       <button class="haupt breit" data-a="export">Sicherung herunterladen</button>
       <label>Sicherung einspielen (ersetzt alle Daten)</label><input type="file" id="datei" accept=".json,application/json"></div>
     <div class="karte"><b>Alte Zeiten übernehmen</b>
@@ -288,7 +296,7 @@ function zeichneLauf() {
     <progress max="${lauf.schritte.length}" value="${lauf.i}"></progress>
     <div class="grau">Schritt ${lauf.i + 1} von ${lauf.schritte.length}</div>${abstand}
     <div class="mitte">
-      <div class="riesig" id="gross"></div>
+      <div class="ring" id="ring"><div><div class="riesig" id="gross"></div></div></div>
       <div class="name">${esc(s.name)}</div>
       <p class="grau">${lauf.pause ? 'PAUSE' : vor ? 'Gleich geht’s los …' : n ? 'Danach: ' + esc(text(n)) : 'Letzter Schritt!'}</p>
     </div>
@@ -305,6 +313,9 @@ function zeichneLauf() {
 function anzeige() {
   const s = lauf.schritte[lauf.i], v = vorlauf();
   $('#uhr').textContent = zeit(gesamt());
+  // Ring: bei Zeitübungen der Ablauf der Zeit, sonst der Fortschritt im Programm
+  const anteil = v > 0 ? 1 - v / START_SEK : s.art === 'zeit' ? imSchritt() / s.wert : lauf.i / lauf.schritte.length;
+  $('#ring').style.setProperty('--p', Math.min(1, anteil) * 100 + '%');
   $('#gross').textContent = v > 0 ? Math.ceil(v) : s.art === 'zeit' ? zeit(Math.ceil(s.wert - imSchritt())) : s.wert + '×';
 }
 
@@ -432,7 +443,7 @@ const AKTION = {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(daten, null, 1)], { type: 'application/json' }));
     a.download = `training-sicherung-${heute()}.json`; a.click();
-    if (ansicht[0] === 'start') zeige('start');
+    zeige('sicherung');
   },
   import() {
     const pid = $('#ip').value, neu = [], fehler = [];
