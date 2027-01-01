@@ -131,10 +131,14 @@ const VIEWS = {
     const d = new Date(); d.setDate(d.getDate() - (d.getDay() + 6) % 7); // Montag dieser Woche
     const montag = `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}`;
     const woche = daten.trainings.filter(t => t.datum >= montag && t.datum <= heute()).length;
+    const grenze = new Date(); grenze.setDate(grenze.getDate() - 30);
+    const alt = `${grenze.getFullYear()}-${zwei(grenze.getMonth() + 1)}-${zwei(grenze.getDate())}`;
+    const erinnern = daten.gesichert ? daten.gesichert < alt : daten.trainings.some(t => t.datum < alt);
     app.innerHTML = `<header class="kopf">
       <h1>Fit <span>happens</span></h1>
       <div class="werte"><div><b>${woche}</b>diese Woche</div><div><b>${n}</b>Trainings</div><div><b>${abzeichen().filter(x => x[3]).length}</b>Abzeichen</div></div>
     </header>
+    ${erinnern ? `<button class="breit hinweis" data-a="geh" data-z="sicherung">💾 ${daten.gesichert ? 'Letzte Sicherung: ' + datumText(daten.gesichert) : 'Noch nie gesichert'} – jetzt sichern</button>` : ''}
     <h2>Deine Programme</h2>
     ${daten.programme.map(p => { const best = bestzeit(p.id); return `<div class="karte programm">
       <div class="zeile"><div class="f"><div class="titel">${esc(p.name)}</div><div class="grau">${p.schritte.length} Schritte</div></div>
@@ -269,6 +273,46 @@ function formular(t, fertig) {
   ${fertig ? '<button class="breit rot" data-a="verwerfen">Nicht speichern</button>' : ''}`;
 }
 
+// ---------- Sprachansage ----------
+const KEY_STUMM = 'fitness-stumm';
+let stumm = lies(KEY_STUMM, false);
+function sage(text) {
+  if (stumm || !window.speechSynthesis) return;
+  speechSynthesis.cancel(); // alte Ansage abbrechen
+  const a = new SpeechSynthesisUtterance(text); a.lang = 'de-DE';
+  speechSynthesis.speak(a);
+}
+const ansage = x => x.art === 'zeit' ? `${x.wert} Sekunden ${x.name}` : `${x.wert} ${x.name}`;
+
+// ---------- Android-Zurück-Taste ----------
+const tiefe = { start: 0, nachtragen: 2, aendern: 2 }; // alle anderen Ansichten: 1
+// Pro Menü-Ebene ein Verlaufseintrag (nur nach einem Antippen, sonst ignoriert Chrome ihn)
+function verlaufMerken() {
+  for (let i = history.state?.t || 0; i < (tiefe[ansicht[0]] ?? 1); i++) history.pushState({ t: i + 1 }, '');
+}
+function frageSchliessen() { document.querySelector('.frage')?.remove(); }
+addEventListener('popstate', () => {
+  const v = ansicht[0];
+  if (v === 'start') { if (history.state) history.back(); return; }
+  if (v === 'workout') {
+    if (document.querySelector('.frage')) return frageSchliessen();
+    const f = document.createElement('div'); f.className = 'frage';
+    f.innerHTML = `<div class="karte"><b>Workout abbrechen?</b><p class="grau">Die Uhr läuft weiter.</p>
+      <button class="haupt breit" data-f="nein">Weitertrainieren</button><button class="breit rot" data-f="ja">Abbrechen ohne Speichern</button></div>`;
+    f.onclick = e => {
+      const w = e.target.dataset.f; if (!w) return;
+      frageSchliessen();
+      if (w === 'ja') { lauf = null; laufSpeichern(); wachEnde(); speechSynthesis?.cancel(); zeige('start'); }
+      else verlaufMerken();
+    };
+    return document.body.append(f);
+  }
+  if (v === 'fertig') return; // Ergebnis bleibt stehen, bis gespeichert oder verworfen
+  if (v === 'nachtragen') return zeige('verlauf', inArbeit.programmId);
+  if (v === 'aendern') return zeige('verlauf', inArbeit.programmId);
+  zeige('start');
+});
+
 // ---------- Workout ----------
 let takt = null, sperre = null, ton = null, letztePiep = null;
 const START_SEK = 5; // Countdown vor dem Start
@@ -302,7 +346,7 @@ function starten(pid) {
   // Schritte werden kopiert, damit spätere Änderungen das laufende Workout nicht stören
   lauf = { programmId: pid, zwischen: [], ablauf: ablauf(p.schritte), datum: heute(), start: t, schrittStart: t, pause: null, i: 0,
     schritte: p.schritte.map(s => ({ uebungId: s.uebungId, name: uebung(s.uebungId).name, art: uebung(s.uebungId).art, wert: s.wert })) };
-  laufSpeichern(); piep(440); zeige('workout');
+  laufSpeichern(); piep(440); sage('Gleich geht’s los: ' + ansage(lauf.schritte[0])); zeige('workout');
 }
 
 function zeichneLauf() {
@@ -316,6 +360,7 @@ function zeichneLauf() {
     abstand = `<div class="abstand ${d > 0 ? 'rot' : 'gut'}">${zeit(Math.abs(d))} ${d > 0 ? 'hinter' : 'vor'} deinem Bestlauf</div>`;
   }
   app.innerHTML = `<div class="lauf">
+    <button class="ton klein" data-a="ton" aria-label="Sprachansage ${stumm ? 'einschalten' : 'ausschalten'}">${stumm ? '🔇' : '🔊'}</button>
     <div class="uhr" id="uhr"></div>
     <progress max="${lauf.schritte.length}" value="${lauf.i}"></progress>
     <div class="grau">Schritt ${lauf.i + 1} von ${lauf.schritte.length}</div>${abstand}
@@ -362,9 +407,9 @@ function weiter() {
   lauf.zwischen[lauf.i] = gesamt(); // Zwischenzeit merken
   if (lauf.i === lauf.schritte.length - 1) {
     lauf.ergebnis = Math.max(1, Math.round(gesamt()));
-    laufSpeichern(); wachEnde(); return zeige('fertig');
+    laufSpeichern(); wachEnde(); frageSchliessen(); sage('Geschafft!'); return zeige('fertig');
   }
-  lauf.i++; lauf.schrittStart = Date.now(); laufSpeichern(); zeichneLauf();
+  lauf.i++; lauf.schrittStart = Date.now(); laufSpeichern(); zeichneLauf(); sage(ansage(lauf.schritte[lauf.i]));
 }
 
 // ---------- Aktionen ----------
@@ -444,10 +489,15 @@ const AKTION = {
     if (lauf && !confirm('Es läuft noch ein Workout. Verwerfen und neu starten?')) return zeige('workout');
     starten(b.dataset.id);
   },
+  ton() {
+    stumm = !stumm; try { localStorage.setItem(KEY_STUMM, JSON.stringify(stumm)); } catch {}
+    if (stumm) speechSynthesis?.cancel(); else sage(ansage(lauf.schritte[lauf.i]));
+    zeichneLauf();
+  },
   weiter() { if (!lauf.pause && vorlauf() <= 0 && Date.now() - lauf.schrittStart > 600) weiter(); }, // Schutz vor Doppeltippen
   zurueck() {
     if (!lauf.i) return;
-    lauf.i--; lauf.zwischen.length = lauf.i; lauf.schrittStart = jetzt(); letztePiep = null; laufSpeichern(); zeichneLauf();
+    lauf.i--; lauf.zwischen.length = lauf.i; lauf.schrittStart = jetzt(); letztePiep = null; laufSpeichern(); zeichneLauf(); sage(ansage(lauf.schritte[lauf.i]));
   },
   pause() {
     if (lauf.pause) { const d = Date.now() - lauf.pause; lauf.start += d; lauf.schrittStart += d; lauf.pause = null; }
@@ -509,7 +559,7 @@ async function einspielen(e) {
 
 app.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
-  if (b && !b.disabled) AKTION[b.dataset.a](b);
+  if (b && !b.disabled) { AKTION[b.dataset.a](b); verlaufMerken(); }
 });
 // Reihenfolge der angehakten Übungen für „Stufen erzeugen“ merken
 let stufenWahl = [];
