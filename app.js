@@ -239,8 +239,9 @@ const VIEWS = {
   sicherung() {
     app.innerHTML = `${zurueckKnopf('start')}<h1>Sicherung &amp; alte Zeiten</h1>
     <div class="karte"><b>Sicherung</b><div class="grau">Die Daten liegen nur auf diesem Handy. Lade ab und zu eine Sicherung herunter.<br>${daten.gesichert ? 'Zuletzt gesichert: ' + datumText(daten.gesichert) : 'Noch nie gesichert'}</div>
-      <button class="haupt breit" data-a="export">Sicherung herunterladen</button>
-      <label>Sicherung einspielen (ersetzt alle Daten)</label><input type="file" id="datei" accept=".json,application/json"></div>
+      <button class="haupt breit" data-a="teilen">📤 Sicherung teilen (z. B. Google Drive)</button>
+      <button class="breit" data-a="export">Sicherung herunterladen</button>
+      <label>Sicherung einspielen (ersetzt alle Daten)</label><input type="file" id="datei" accept=".json,.txt,application/json,text/plain"></div>
     <div class="karte"><b>Alte Zeiten übernehmen</b>
       ${daten.programme.length ? `<label>Programm</label><select id="ip">${daten.programme.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>
       <label>Eine Zeile pro Training: Datum; Zeit; Bemerkung</label>
@@ -524,6 +525,15 @@ const AKTION = {
     if (confirm(`Training vom ${datumText(t.datum)} (${zeit(t.sekunden)}) löschen?`)) {
       daten.trainings = daten.trainings.filter(x => x !== t); speichern(); zeige('verlauf', t.programmId);
     }
+  },
+  async teilen() {
+    // Chrome erlaubt beim Teilen keine .json-Dateien, deshalb .txt (Inhalt ist gleich)
+    const datum = heute(), datei = new File([JSON.stringify({ ...daten, gesichert: datum }, null, 1)],
+      `training-sicherung-${datum}.txt`, { type: 'text/plain' });
+    if (!navigator.canShare?.({ files: [datei] })) return alert('Teilen geht auf diesem Gerät nicht. Bitte „Sicherung herunterladen“ nutzen.');
+    try { await navigator.share({ files: [datei] }); }
+    catch (e) { if (e.name !== 'AbortError') alert('Teilen hat nicht geklappt. Bitte „Sicherung herunterladen“ nutzen.'); return; }
+    daten.gesichert = datum; speichern(); zeige('sicherung');
   },
   export() {
     daten.gesichert = heute(); speichern(); // Datum der letzten Sicherung merken
