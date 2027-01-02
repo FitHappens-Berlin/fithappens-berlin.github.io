@@ -121,54 +121,78 @@ function kalender(pid) {
     <div class="kalender">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(t => `<span>${t}</span>`).join('')}${felder}</div></div>`;
 }
 
+// ---------- Menüleiste unten ----------
+const svg = d => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  start: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', verlauf: '<path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/>',
+  erfolge: '<path d="M8 4h8v6a4 4 0 01-8 0zM8 6H5a3 3 0 003 4M16 6h3a3 3 0 01-3 4M12 14v5M8 20h8"/>',
+  mehr: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>', pause: '<path d="M9 5v14M15 5v14"/>', play: '<path d="M8 5l11 7-11 7z"/>',
+  laut: '<path d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 010 6"/>', stumm: '<path d="M4 9h4l5-4v14l-5-4H4zM16 10l5 5M21 10l-5 5"/>'
+};
+const leiste = aktiv => `<nav class="leiste">${[['start', 'Start'], ['verlauf', 'Verlauf'], ['erfolge', 'Erfolge'], ['mehr', 'Mehr']]
+  .map(([z, n]) => `<button data-a="geh" data-z="${z}" ${z === aktiv ? 'aria-current="page"' : ''}>${svg(ICON[z])}<span>${n}</span></button>`).join('')}</nav>`;
+// Zuletzt trainiertes Programm (nach Datum), sonst das erste
+function letztesProgramm() {
+  let beste = null;
+  for (const t of daten.trainings) if (programm(t.programmId) && (!beste || t.datum >= beste.datum)) beste = t;
+  return beste ? programm(beste.programmId) : daten.programme[0];
+}
+const info = p => `${p.schritte.length} Schritte · Bestzeit ${bestzeit(p.id) ? zeit(bestzeit(p.id)) : '–'}`;
+
 // ---------- Ansichten ----------
 let ansicht = ['start'];
-function zeige(...a) { ansicht = a; clearInterval(takt); VIEWS[a[0]](a[1]); window.scrollTo(0, 0); }
+const leistenFarben = [...document.querySelectorAll('meta[name=theme-color]')].map(m => [m, m.content]);
+function zeige(...a) {
+  ansicht = a; clearInterval(takt);
+  const dunkel = a[0] === 'workout';
+  document.body.classList.toggle('training', dunkel);
+  leistenFarben.forEach(([m, f]) => m.content = dunkel ? '#1c1917' : f);
+  VIEWS[a[0]](a[1]); window.scrollTo(0, 0);
+}
 
 const VIEWS = {
   start() {
-    const n = daten.trainings.length;
-    const d = new Date(); d.setDate(d.getDate() - (d.getDay() + 6) % 7); // Montag dieser Woche
-    const montag = `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}`;
-    const woche = daten.trainings.filter(t => t.datum >= montag && t.datum <= heute()).length;
     const grenze = new Date(); grenze.setDate(grenze.getDate() - 30);
     const alt = `${grenze.getFullYear()}-${zwei(grenze.getMonth() + 1)}-${zwei(grenze.getDate())}`;
     const erinnern = daten.gesichert ? daten.gesichert < alt : daten.trainings.some(t => t.datum < alt);
-    app.innerHTML = `<header class="kopf">
-      <h1>Fit <span>happens</span></h1>
-      <div class="werte"><div><b>${woche}</b>diese Woche</div><div><b>${n}</b>Trainings</div><div><b>${abzeichen().filter(x => x[3]).length}</b>Abzeichen</div></div>
-    </header>
-    ${erinnern ? `<button class="breit hinweis" data-a="geh" data-z="sicherung">💾 ${daten.gesichert ? 'Letzte Sicherung: ' + datumText(daten.gesichert) : 'Noch nie gesichert'} – jetzt sichern</button>` : ''}
-    <h2>Deine Programme</h2>
-    ${daten.programme.map(p => { const best = bestzeit(p.id); return `<div class="karte programm">
-      <div class="zeile"><div class="f"><div class="titel">${esc(p.name)}</div><div class="grau">${p.schritte.length} Schritte</div></div>
-        <div class="best"><span>Bestzeit</span>${best ? zeit(best) : '–'}</div></div>
-      <button class="haupt breit gross" data-a="start" data-id="${p.id}">▶ Starten</button>
-      <div class="zeile leise">
-        <button class="f" data-a="geh" data-z="verlauf" data-id="${p.id}">Verlauf</button>
-        <button class="f" data-a="bearbeiten" data-id="${p.id}">Bearbeiten</button>
-      </div></div>`; }).join('') || '<p class="grau">Noch kein Programm. Lege zuerst deine Übungen an, dann ein Programm.</p>'}
+    const p = letztesProgramm(), andere = daten.programme.filter(x => x !== p);
+    app.innerHTML = `<div class="grau">${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+    <h1>Bereit, Lutz?</h1>
+    ${p ? `<section class="held"><small>${trainingsVon(p.id).length ? 'Zuletzt trainiert' : 'Dein Programm'}</small>
+      <div class="titel">${esc(p.name)}</div><div class="unter">${info(p)}</div>
+      <button class="haupt los" data-a="start" data-id="${p.id}">Jetzt starten</button></section>`
+    : '<p class="grau">Noch kein Programm. Lege unter „Mehr“ zuerst deine Übungen an, dann ein Programm.</p>'}
+    ${erinnern ? `<button class="breit hinweis" data-a="geh" data-z="sicherung">${daten.gesichert ? 'Letzte Sicherung: ' + datumText(daten.gesichert) : 'Noch nie gesichert'} – jetzt sichern</button>` : ''}
+    ${andere.length ? `<h2>Weitere Programme</h2>${andere.map(x => `<div class="karte zeile">
+      <div class="f"><b>${esc(x.name)}</b><div class="grau">${info(x)}</div></div>
+      <button class="rund" data-a="start" data-id="${x.id}" aria-label="${esc(x.name)} starten">${svg(ICON.play)}</button></div>`).join('')}` : ''}
     <button class="breit neu" data-a="bearbeiten">+ Neues Programm</button>
-    <nav class="kacheln">
-      <button data-a="geh" data-z="erfolge"><i>🏅</i>Erfolge</button>
-      <button data-a="geh" data-z="uebungen"><i>🏋️</i>Übungen</button>
-      <button data-a="geh" data-z="sicherung"><i>💾</i>Sicherung</button>
-    </nav>`;
+    ${leiste('start')}`;
+  },
+
+  mehr() {
+    app.innerHTML = `<h1>Mehr</h1>
+    <button class="breit" data-a="geh" data-z="uebungen">Übungen</button>
+    <button class="breit" data-a="geh" data-z="sicherung">Sicherung &amp; alte Zeiten</button>
+    <h2>Programme bearbeiten</h2>
+    ${daten.programme.map(p => `<button class="breit" data-a="bearbeiten" data-id="${p.id}">${esc(p.name)}</button>`).join('')}
+    <button class="breit neu" data-a="bearbeiten">+ Neues Programm</button>
+    ${leiste('mehr')}`;
   },
 
   erfolge() {
     const z = gesamtZaehler(), a = abzeichen();
-    app.innerHTML = `${zurueckKnopf('start')}<h1>Erfolge</h1>
+    app.innerHTML = `<h1>Erfolge</h1>
     <h2>Schon geschafft</h2>
     ${sortiert().filter(u => z[u.id]).map(u => `<div class="karte zeile"><div class="f">${esc(u.name)}</div>
       <b>${u.art === 'zeit' ? zeit(z[u.id]) + ' min' : z[u.id].toLocaleString('de-DE') + '×'}</b></div>`).join('') || '<p class="grau">Noch nichts gezählt. Leg los!</p>'}
     <h2>Abzeichen (${a.filter(x => x[3]).length} von ${a.length})</h2>
     <div class="raster">${a.map(([bild, name, ziel, da]) => `<div class="karte ${da ? '' : 'offen'}">
-      <div style="font-size:34px">${da ? bild : '🔒'}</div><b>${name}</b><div class="grau">${ziel}</div></div>`).join('')}</div>`;
+      <div style="font-size:34px">${da ? bild : '🔒'}</div><b>${name}</b><div class="grau">${ziel}</div></div>`).join('')}</div>${leiste('erfolge')}`;
   },
 
   uebungen() {
-    app.innerHTML = `${zurueckKnopf('start')}<h1>Übungen</h1>
+    app.innerHTML = `${zurueckKnopf('mehr')}<h1>Übungen</h1>
     <div class="karte">
       <label>Name</label><input id="uname" autocomplete="off">
       <label>Art</label><select id="uart"><option value="wdh">Wiederholungen</option><option value="zeit">Dauer (Sekunden)</option></select>
@@ -207,11 +231,14 @@ const VIEWS = {
     ${programm(p.id) ? '<button class="breit rot" data-a="programmWeg">Programm löschen</button>' : ''}`;
   },
 
-  verlauf(pid) {
-    const p = programm(pid), alle = trainingsVon(pid), best = bestzeit(pid);
+  verlauf(wunsch) {
+    const p = programm(wunsch) || letztesProgramm();
+    if (!p) { app.innerHTML = `<h1>Verlauf</h1><p class="grau">Noch kein Programm.</p>${leiste('verlauf')}`; return; }
+    const pid = p.id, alle = trainingsVon(pid), best = bestzeit(pid);
     if (kal.pid !== pid) kal = { pid, monat: heute().slice(0, 7), tag: null };
     const l = kal.tag ? alle.filter(t => t.datum === kal.tag) : alle;
-    app.innerHTML = `${zurueckKnopf('start')}<h1>${esc(p.name)}</h1>
+    app.innerHTML = `<h1>Verlauf</h1>
+    ${daten.programme.length > 1 ? `<div class="chips">${daten.programme.map(x => `<button data-a="geh" data-z="verlauf" data-id="${x.id}" ${x === p ? 'aria-current="true"' : ''}>${esc(x.name)}</button>`).join('')}</div>` : `<h2>${esc(p.name)}</h2>`}
     <div class="karte"><div class="grau">Bestzeit · ${alle.length} Trainings</div><div class="uhr">${best ? zeit(best) : '–'}</div></div>
     ${kalender(pid)}
     ${kurve(pid)}
@@ -220,7 +247,8 @@ const VIEWS = {
     ${l.map(t => `<div class="karte zeile"><div class="f"><b>${zeit(t.sekunden)}</b>${t.sekunden === best ? ' 🏆' : ''}
       <div class="grau">${datumText(t.datum)}${t.morgens ? ' · morgens' : ''}</div>${t.notiz ? `<div>${esc(t.notiz)}</div>` : ''}</div>
       <button class="klein" data-a="geh" data-z="aendern" data-id="${t.id}" aria-label="Ändern">✎</button>
-      <button class="klein rot" data-a="trainingWeg" data-id="${t.id}" aria-label="Löschen">✕</button></div>`).join('')}`;
+      <button class="klein rot" data-a="trainingWeg" data-id="${t.id}" aria-label="Löschen">✕</button></div>`).join('')}
+    <button class="breit neu" data-a="bearbeiten" data-id="${pid}">Programm bearbeiten</button>${leiste('verlauf')}`;
   },
 
   nachtragen(pid) { formular({ programmId: pid, datum: heute(), morgens: false, notiz: '' }); },
@@ -237,7 +265,7 @@ const VIEWS = {
   },
 
   sicherung() {
-    app.innerHTML = `${zurueckKnopf('start')}<h1>Sicherung &amp; alte Zeiten</h1>
+    app.innerHTML = `${zurueckKnopf('mehr')}<h1>Sicherung &amp; alte Zeiten</h1>
     <div class="karte"><b>Sicherung</b><div class="grau">Die Daten liegen nur auf diesem Handy. Lade ab und zu eine Sicherung herunter.<br>${daten.gesichert ? 'Zuletzt gesichert: ' + datumText(daten.gesichert) : 'Noch nie gesichert'}</div>
       <button class="haupt breit" data-a="teilen">📤 Sicherung teilen (z. B. Google Drive)</button>
       <button class="breit" data-a="export">Sicherung herunterladen</button>
@@ -286,7 +314,7 @@ function sage(text) {
 const ansage = x => x.art === 'zeit' ? `${x.wert} Sekunden ${x.name}` : `${x.wert} ${x.name}`;
 
 // ---------- Android-Zurück-Taste ----------
-const tiefe = { start: 0, nachtragen: 2, aendern: 2 }; // alle anderen Ansichten: 1
+const tiefe = { start: 0, nachtragen: 2, aendern: 2, uebungen: 2, sicherung: 2 }; // alle anderen Ansichten: 1
 // Pro Menü-Ebene ein Verlaufseintrag (nur nach einem Antippen, sonst ignoriert Chrome ihn)
 function verlaufMerken() {
   for (let i = history.state?.t || 0; i < (tiefe[ansicht[0]] ?? 1); i++) history.pushState({ t: i + 1 }, '');
@@ -311,7 +339,7 @@ addEventListener('popstate', () => {
   if (v === 'fertig') return; // Ergebnis bleibt stehen, bis gespeichert oder verworfen
   if (v === 'nachtragen') return zeige('verlauf', inArbeit.programmId);
   if (v === 'aendern') return zeige('verlauf', inArbeit.programmId);
-  zeige('start');
+  zeige(v === 'uebungen' || v === 'sicherung' ? 'mehr' : 'start');
 });
 
 // ---------- Workout ----------
@@ -351,8 +379,8 @@ function starten(pid) {
 }
 
 function zeichneLauf() {
-  const s = lauf.schritte[lauf.i], n = lauf.schritte[lauf.i + 1], vor = vorlauf() > 0;
-  const text = x => x.art === 'zeit' ? `${x.wert} s ${x.name}` : `${x.wert}× ${x.name}`;
+  const s = lauf.schritte[lauf.i], n = lauf.schritte[lauf.i + 1], vor = vorlauf() > 0, anzahl = lauf.schritte.length;
+  const text = x => x.art === 'zeit' ? `${x.wert} s ${x.name}` : `${x.wert} ${x.name}`;
   // Vergleich mit dem Bestlauf nach dem zuletzt beendeten Schritt
   const geist = bestLauf(lauf.programmId, lauf.ablauf);
   let abstand = '';
@@ -360,22 +388,29 @@ function zeichneLauf() {
     const d = Math.round(lauf.zwischen[lauf.i - 1] - geist.zwischen[lauf.i - 1]);
     abstand = `<div class="abstand ${d > 0 ? 'rot' : 'gut'}">${zeit(Math.abs(d))} ${d > 0 ? 'hinter' : 'vor'} deinem Bestlauf</div>`;
   }
+  // Ein Balken je Schritt, bei sehr langen Programmen ein durchgehender
+  const balken = anzahl <= 30
+    ? `<div class="schritte">${lauf.schritte.map((_, i) => `<i class="${i < lauf.i ? 'fertig' : i === lauf.i ? 'jetzt' : ''}"></i>`).join('')}</div>`
+    : `<progress max="${anzahl}" value="${lauf.i}"></progress>`;
   app.innerHTML = `<div class="lauf">
-    <button class="ton klein" data-a="ton" aria-label="Sprachansage ${stumm ? 'einschalten' : 'ausschalten'}">${stumm ? '🔇' : '🔊'}</button>
-    <div class="uhr" id="uhr"></div>
-    <progress max="${lauf.schritte.length}" value="${lauf.i}"></progress>
-    <div class="grau">Schritt ${lauf.i + 1} von ${lauf.schritte.length}</div>${abstand}
+    <div class="kopfzeile">
+      ${lauf.pause ? '<span class="rund"></span>' : `<button class="rund" data-a="pause" aria-label="Pause">${svg(ICON.pause)}</button>`}
+      <div class="uhr" id="uhr"></div>
+      <button class="rund" data-a="ton" aria-label="Sprachansage ${stumm ? 'einschalten' : 'ausschalten'}">${svg(ICON[stumm ? 'stumm' : 'laut'])}</button>
+    </div>
+    ${balken}
+    <div class="grau">Schritt ${lauf.i + 1} von ${anzahl}</div>
     <div class="mitte">
-      <div class="ring" id="ring"><div><div class="riesig" id="gross"></div></div></div>
+      <div class="riesig ${s.art === 'zeit' ? 'lang' : ''}" id="gross"></div>
       <div class="name">${esc(s.name)}</div>
       <p class="grau">${lauf.pause ? 'PAUSE' : vor ? 'Gleich geht’s los …' : n ? 'Danach: ' + esc(text(n)) : 'Letzter Schritt!'}</p>
+      ${abstand}
     </div>
-    <button class="haupt weiter" data-a="weiter" ${lauf.pause || vor ? 'disabled style="opacity:.4"' : ''}>${n ? 'Weiter' : 'Fertig'}</button>
-    <div class="zeile" style="margin-top:10px">
-      <button class="f" data-a="zurueck" ${lauf.i ? '' : 'disabled style="opacity:.4"'}>Zurück</button>
-      <button class="f" data-a="pause" ${vor && !lauf.pause ? 'disabled style="opacity:.4"' : ''}>${lauf.pause ? 'Fortsetzen' : 'Pause'}</button>
-      <button class="f rot" data-a="abbrechen">Abbrechen</button>
-    </div></div>`;
+    ${lauf.pause ? `<button class="haupt weiter" data-a="pause">Fortsetzen</button>
+      <div class="zeile unten"><button class="f" data-a="zurueck" ${lauf.i ? '' : 'disabled'}>Schritt zurück</button>
+      <button class="f rot" data-a="abbrechen">Abbrechen</button></div>`
+    : `<button class="haupt weiter" data-a="weiter" ${vor ? 'disabled' : ''}>${n ? 'Weiter' : 'Fertig'}</button>`}
+  </div>`;
   app.dataset.vor = vor ? '1' : '';
   anzeige();
 }
@@ -383,10 +418,7 @@ function zeichneLauf() {
 function anzeige() {
   const s = lauf.schritte[lauf.i], v = vorlauf();
   $('#uhr').textContent = zeit(gesamt());
-  // Ring: bei Zeitübungen der Ablauf der Zeit, sonst der Fortschritt im Programm
-  const anteil = v > 0 ? 1 - v / START_SEK : s.art === 'zeit' ? imSchritt() / s.wert : lauf.i / lauf.schritte.length;
-  $('#ring').style.setProperty('--p', Math.min(1, anteil) * 100 + '%');
-  $('#gross').textContent = v > 0 ? Math.ceil(v) : s.art === 'zeit' ? zeit(Math.ceil(s.wert - imSchritt())) : s.wert + '×';
+  $('#gross').textContent = v > 0 ? Math.ceil(v) : s.art === 'zeit' ? zeit(Math.ceil(s.wert - imSchritt())) : s.wert;
 }
 
 function tick() {
