@@ -42,7 +42,9 @@ const trainingsVon = p => daten.trainings.filter(t => t.programmId === p).sort((
 const besser = (a, b) => a.amrap ? (a.runden - b.runden || a.plus - b.plus) > 0 : a.sekunden < b.sekunden;
 const bestes = p => trainingsVon(p).reduce((a, t) => !a || besser(t, a) ? t : a, null);
 const ergebnis = t => t.amrap ? `${t.runden} Runde${t.runden === 1 ? '' : 'n'} + ${t.plus}` : zeit(t.sekunden);
-const proRunde = schritte => schritte.reduce((a, x) => a + x.wert, 0);
+// Wiederholungen je Runde. Zeitübungen (z. B. Planks) zählen nicht als Wiederholungen
+const istZeit = s => (s.art || uebung(s.uebungId)?.art) === 'zeit';
+const proRunde = schritte => schritte.reduce((a, x) => a + (istZeit(x) ? 0 : x.wert), 0);
 const schrittText = s => { const u = uebung(s.uebungId); return u.art === 'zeit' ? `${s.wert} s ${u.name}` : `${s.wert}× ${u.name}`; };
 const zurueckKnopf = ziel => `<button data-a="geh" data-z="${ziel}">‹ Zurück</button>`;
 
@@ -59,7 +61,9 @@ function summen(schritte) {
 function amrapSummen(schritte, runden, plus) {
   const m = {};
   for (const x of schritte) {
-    const teil = Math.min(x.wert, plus); plus -= teil;
+    let teil;
+    if (istZeit(x)) teil = plus > 0 ? x.wert : 0; // Sekunden nur, wenn danach noch Wiederholungen kamen
+    else { teil = Math.min(x.wert, plus); plus -= teil; }
     m[x.uebungId] = (m[x.uebungId] || 0) + x.wert * runden + teil;
   }
   return m;
@@ -96,15 +100,25 @@ function abzeichen() {
 function kurve(pid) {
   const l = [...daten.trainings].filter(t => t.programmId === pid).sort((a, b) => a.datum.localeCompare(b.datum));
   if (l.length < 2) return '<p class="grau">Ab zwei Trainings siehst du hier deine Verlaufskurve.</p>';
-  const amrap = l[0].amrap, pr = proRunde(programm(pid).schritte);
+  const amrap = l[0].amrap, pr = proRunde(programm(pid).schritte) || 1; // nur Zeitübungen: Runden zählen
   const werte = l.map(t => amrap ? t.runden * pr + t.plus : t.sekunden), min = Math.min(...werte), max = Math.max(...werte);
   const rekord = amrap ? max : min, text = amrap ? w => w : zeit;
-  const x = i => 10 + i * 300 / (l.length - 1), y = w => max === min ? 60 : 110 - (w - min) / (max - min) * 100;
-  return `<div class="karte"><div class="zeile grau"><span class="f">${amrap ? 'Wiederholungen (oben = mehr)' : 'Zeiten (unten = schneller)'}</span><span>${text(min)} – ${text(max)}</span></div>
-    <svg viewBox="0 0 320 120" width="100%" role="img" aria-label="Verlauf der Ergebnisse">
+  // Zeichenfläche: links Platz für die Werte-Achse, unten für die Datums-Achse
+  const L = 62, R = 300, O = 12, U = 142;
+  const x = i => L + i * (R - L) / (l.length - 1), y = w => max === min ? (O + U) / 2 : U - (w - min) / (max - min) * (U - O);
+  const kurz = iso => datumText(iso).slice(0, 6); // 02.01.
+  const stufen = max === min ? [min] : [...new Set([min, Math.round((min + max) / 2), max])];
+  const marken = l.length > 2 ? [0, Math.floor((l.length - 1) / 2), l.length - 1] : [0, 1];
+  const was = amrap ? 'Wiederholungen' : 'Zeit (Min:Sek)';
+  return `<div class="karte"><div class="grau">${amrap ? 'Wiederholungen (oben = mehr)' : 'Zeiten (unten = schneller)'}</div>
+    <svg viewBox="0 0 320 184" width="100%" role="img" aria-label="Verlauf der Ergebnisse" style="display:block;margin-top:6px;font-size:11px;fill:var(--grau)">
+    ${stufen.map(w => `<line x1="${L}" x2="${R}" y1="${y(w)}" y2="${y(w)}" stroke="var(--linie)"/><text x="${L - 8}" y="${y(w) + 4}" text-anchor="end">${text(w)}</text>`).join('')}
+    <path d="M${L} ${O - 6}V${U + 8}H${R + 6}" fill="none" stroke="var(--grau)"/>
+    ${marken.map(i => `<text x="${x(i)}" y="${U + 22}" text-anchor="middle">${kurz(l[i].datum)}</text>`).join('')}
+    <text x="${(L + R) / 2}" y="180" text-anchor="middle" font-weight="700">Datum</text>
+    <text transform="translate(11 ${(O + U) / 2}) rotate(-90)" text-anchor="middle" font-weight="700">${was}</text>
     <polyline fill="none" stroke="var(--akzent)" stroke-width="3" stroke-linejoin="round" points="${werte.map((w, i) => x(i) + ',' + y(w)).join(' ')}"/>
-    ${werte.map((w, i) => `<circle cx="${x(i)}" cy="${y(w)}" r="${w === rekord ? 7 : 4}" fill="${w === rekord ? '#f59e0b' : 'var(--akzent)'}"/>`).join('')}</svg>
-    <div class="zeile grau"><span class="f">${datumText(l[0].datum)}</span><span>${datumText(l.at(-1).datum)}</span></div></div>`;
+    ${werte.map((w, i) => `<circle cx="${x(i)}" cy="${y(w)}" r="${w === rekord ? 6 : 4}" fill="${w === rekord ? '#f59e0b' : 'var(--akzent)'}"/>`).join('')}</svg></div>`;
 }
 function konfetti() {
   navigator.vibrate?.([100, 60, 100, 60, 300]);
@@ -224,7 +238,7 @@ const VIEWS = {
   },
 
   editor() {
-    const p = entwurf, opt = sortiert().filter(u => p.typ !== 'amrap' || u.art === 'wdh').map(u => `<option value="${u.id}">${u.favorit ? '★ ' : ''}${esc(u.name)}${u.art === 'zeit' ? ' (s)' : ''}</option>`).join('');
+    const p = entwurf, opt = sortiert().map(u => `<option value="${u.id}">${u.favorit ? '★ ' : ''}${esc(u.name)}${u.art === 'zeit' ? ' (s)' : ''}</option>`).join('');
     app.innerHTML = `${zurueckKnopf('start')}<h1>Programm</h1>
     <label>Name</label><input id="pname" value="${esc(p.name)}" autocomplete="off">
     <label>Art des Programms</label><select id="ptyp" ${trainingsVon(p.id).length ? 'disabled' : ''}>
@@ -412,6 +426,21 @@ function starten(pid) {
   laufSpeichern(); piep(440); sage('Gleich geht’s los: ' + ansage(lauf.schritte[0])); zeige('workout');
 }
 
+// Große Wiederholungszahlen in Abschnitte teilen, die man abhaken kann
+const TEILE = [5, 10, 15, 20, 25, 0]; // 0 = keine Abschnitte
+const teilGroesse = s => uebung(s.uebungId)?.teil ?? 10;
+const schrittKennung = () => `${lauf.runden || 0}-${lauf.i}`;
+function abschnitte(s) {
+  if (s.art === 'zeit' || s.wert < 10) return '';
+  const g = teilGroesse(s), haken = lauf.haken?.schritt === schrittKennung() ? lauf.haken.liste : [];
+  const teile = [];
+  if (g && s.wert > g) for (let rest = s.wert; rest > 0; rest -= g) teile.push(Math.min(g, rest));
+  const erledigt = teile.reduce((a, n, i) => a + (haken.includes(i) ? n : 0), 0);
+  return `${teile.length ? `<div class="teile">${teile.map((n, i) => `<button data-a="haken" data-i="${i}" aria-pressed="${haken.includes(i)}">${haken.includes(i) ? '✓ ' : ''}${n}</button>`).join('')}</div>
+    <div class="grau">${erledigt} von ${s.wert} erledigt</div>` : ''}
+    <button class="teilwahl" data-a="teilwahl">Abschnitte: ${g ? g + 'er' : 'aus'} ▾</button>`;
+}
+
 function zeichneLauf() {
   const s = lauf.schritte[lauf.i], vor = vorlauf() > 0, anzahl = lauf.schritte.length, amrap = lauf.amrap;
   const n = lauf.schritte[lauf.i + 1] || (amrap ? lauf.schritte[0] : null); // AMRAP beginnt wieder von vorn
@@ -439,10 +468,11 @@ function zeichneLauf() {
     </div>
     ${balken}
     <div class="grau">${amrap ? `Runde ${lauf.runden + 1} · Übung` : 'Schritt'} ${lauf.i + 1} von ${anzahl}</div>
-    <div class="mitte">
+    <div class="mitte ${s.art !== 'zeit' && teilGroesse(s) && s.wert > teilGroesse(s) ? 'geteilt' : ''}">
       <div class="riesig ${s.art === 'zeit' ? 'lang' : ''}" id="gross"></div>
       <div class="name">${esc(s.name)}</div>
       <p class="grau">${lauf.pause ? 'PAUSE' : vor ? 'Gleich geht’s los …' : n ? 'Danach: ' + esc(text(n)) : 'Letzter Schritt!'}</p>
+      ${abschnitte(s)}
       ${abstand}
     </div>
     ${lauf.pause ? `<button class="haupt weiter" data-a="pause">Fortsetzen</button>
@@ -472,7 +502,7 @@ function tick() {
     if (rest <= 60 && lauf.dauer > 60 && !lauf.minute) { lauf.minute = true; laufSpeichern(); sage('Noch eine Minute'); }
     const c = Math.ceil(rest); if (c <= 3 && c !== letztePiep) { letztePiep = c; piep(); }
   }
-  else if (s.art === 'zeit') {
+  if (v <= 0 && !app.dataset.vor && s.art === 'zeit') {
     const rest = s.wert - imSchritt();
     if (rest <= 0) { piep(1100, 0.4); return weiter(); } // Zeitübung: automatisch weiter
     const c = Math.ceil(rest); if (c <= 3 && c !== letztePiep) { letztePiep = c; piep(); }
@@ -489,7 +519,7 @@ function weiter() {
   if (lauf.amrap) {
     if (gesamt() >= lauf.dauer) return amrapEnde();
     if (++lauf.i === lauf.schritte.length) { lauf.i = 0; lauf.runden++; }
-    laufSpeichern(); zeichneLauf(); return sage(ansage(lauf.schritte[lauf.i]));
+    lauf.schrittStart = Date.now(); laufSpeichern(); zeichneLauf(); return sage(ansage(lauf.schritte[lauf.i]));
   }
   lauf.zwischen[lauf.i] = gesamt(); // Zwischenzeit merken
   if (lauf.i === lauf.schritte.length - 1) {
@@ -566,7 +596,6 @@ const AKTION = {
     if (!entwurf.schritte.length) return alert('Bitte mindestens einen Schritt anhängen.');
     if (entwurf.typ === 'amrap') {
       if (!(entwurf.minuten >= 1 && entwurf.minuten <= 180)) return alert('Bitte eine Dauer zwischen 1 und 180 Minuten eingeben.');
-      if (entwurf.schritte.some(x => uebung(x.uebungId).art === 'zeit')) return alert('Beim AMRAP gehen nur Übungen mit Wiederholungen. Bitte die Zeitübungen entfernen.');
     }
     const i = daten.programme.findIndex(p => p.id === entwurf.id);
     i < 0 ? daten.programme.push(entwurf) : daten.programme[i] = entwurf;
@@ -582,6 +611,18 @@ const AKTION = {
   start(b) {
     if (lauf && !confirm('Es läuft noch ein Workout. Verwerfen und neu starten?')) return zeige('workout');
     starten(b.dataset.id);
+  },
+  haken(b) {
+    const k = schrittKennung(), i = +b.dataset.i;
+    if (lauf.haken?.schritt !== k) lauf.haken = { schritt: k, liste: [] };
+    const l = lauf.haken.liste, j = l.indexOf(i);
+    j < 0 ? l.push(i) : l.splice(j, 1);
+    navigator.vibrate?.(30); laufSpeichern(); zeichneLauf();
+  },
+  teilwahl() { // Größe wird je Übung gemerkt
+    const u = uebung(lauf.schritte[lauf.i].uebungId); if (!u) return;
+    u.teil = TEILE[(TEILE.indexOf(u.teil ?? 10) + 1) % TEILE.length];
+    lauf.haken = null; speichern(); laufSpeichern(); zeichneLauf();
   },
   ton() {
     stumm = !stumm; try { localStorage.setItem(KEY_STUMM, JSON.stringify(stumm)); } catch {}
@@ -612,7 +653,7 @@ const AKTION = {
     if (amrap) {
       const runden = Number($('#fr').value || NaN), plus = Number($('#fp').value || 0), je = proRunde(p.schritte);
       if (!(Number.isInteger(runden) && runden >= 0 && Number.isInteger(plus) && plus >= 0)) return alert('Bitte Runden und Wiederholungen als Zahlen eingeben.');
-      if (plus >= je) return alert(`Eine Runde hat ${je} Wiederholungen. Bitte volle Runden oben mitzählen.`);
+      if (plus && plus >= je) return alert(`Eine Runde hat ${je} Wiederholungen. Bitte volle Runden oben mitzählen.`);
       Object.assign(t, { amrap: true, runden, plus, sekunden: t.sekunden || p.minuten * 60, summe: amrapSummen(p.schritte, runden, plus) });
     }
     Object.assign(t, { datum: $('#fd').value, morgens: $('#fm').checked, notiz: $('#fn').value.trim() });

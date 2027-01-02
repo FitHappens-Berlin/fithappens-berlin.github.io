@@ -63,6 +63,12 @@ button:disabled{opacity:.4}
 .riesig.lang{font-size:clamp(72px,min(28vw,15dvh),130px)}
 .name{font-size:34px;font-weight:700}
 .abstand{font-size:19px;font-weight:700}
+.teile{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:12px 0 6px}
+.teile button{min-width:62px;min-height:52px;font-size:20px;border-radius:16px}
+.teile button[aria-pressed=true]{background:var(--akzent);color:var(--auf)}
+.teilwahl{align-self:center;background:none;color:var(--grau);font-size:15px;margin:6px 0}
+.geteilt .riesig{font-size:clamp(72px,min(28vw,13dvh),120px)}.geteilt p{margin:4px 0}
+.geteilt~.weiter{min-height:22dvh}
 .weiter{width:100%;min-height:31dvh;font-size:40px;font-weight:900;border-radius:32px}
 .unten{margin-top:12px}
 progress{width:100%;height:6px;appearance:none;border:0;margin:18px 0 8px}
