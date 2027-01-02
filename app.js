@@ -38,7 +38,11 @@ const uebung = i => daten.uebungen.find(u => u.id === i);
 const programm = i => daten.programme.find(p => p.id === i);
 const sortiert = () => [...daten.uebungen].sort((a, b) => (b.favorit - a.favorit) || a.name.localeCompare(b.name, 'de'));
 const trainingsVon = p => daten.trainings.filter(t => t.programmId === p).sort((a, b) => b.datum.localeCompare(a.datum));
-const bestzeit = p => { const l = trainingsVon(p); return l.length ? Math.min(...l.map(t => t.sekunden)) : null; };
+// Normales Programm: schnellste Zeit gewinnt. AMRAP: meiste Runden und Wiederholungen
+const besser = (a, b) => a.amrap ? (a.runden - b.runden || a.plus - b.plus) > 0 : a.sekunden < b.sekunden;
+const bestes = p => trainingsVon(p).reduce((a, t) => !a || besser(t, a) ? t : a, null);
+const ergebnis = t => t.amrap ? `${t.runden} Runde${t.runden === 1 ? '' : 'n'} + ${t.plus}` : zeit(t.sekunden);
+const proRunde = schritte => schritte.reduce((a, x) => a + x.wert, 0);
 const schrittText = s => { const u = uebung(s.uebungId); return u.art === 'zeit' ? `${s.wert} s ${u.name}` : `${s.wert}× ${u.name}`; };
 const zurueckKnopf = ziel => `<button data-a="geh" data-z="${ziel}">‹ Zurück</button>`;
 
@@ -49,6 +53,15 @@ const ablauf = schritte => schritte.map(s => s.uebungId + ':' + s.wert).join();
 function summen(schritte) {
   const m = {};
   for (const s of schritte) m[s.uebungId] = (m[s.uebungId] || 0) + s.wert;
+  return m;
+}
+// AMRAP: volle Runden plus die Wiederholungen der angefangenen Runde
+function amrapSummen(schritte, runden, plus) {
+  const m = {};
+  for (const x of schritte) {
+    const teil = Math.min(x.wert, plus); plus -= teil;
+    m[x.uebungId] = (m[x.uebungId] || 0) + x.wert * runden + teil;
+  }
   return m;
 }
 function gesamtZaehler() {
@@ -70,7 +83,7 @@ function abzeichen() {
   const morgens = daten.trainings.filter(t => t.morgens).length;
   const rekord = daten.programme.some(p => {
     const l = [...trainingsVon(p.id)].reverse();
-    return l.some((t, i) => i && t.sekunden < Math.min(...l.slice(0, i).map(x => x.sekunden)));
+    return l.some((t, i) => i && l.slice(0, i).every(x => besser(t, x)));
   });
   return [
     ['🥇', 'Erster Schweiß', '1 Training', n >= 1], ['🔟', 'Zweistellig', '10 Trainings', n >= 10],
@@ -83,12 +96,14 @@ function abzeichen() {
 function kurve(pid) {
   const l = [...daten.trainings].filter(t => t.programmId === pid).sort((a, b) => a.datum.localeCompare(b.datum));
   if (l.length < 2) return '<p class="grau">Ab zwei Trainings siehst du hier deine Verlaufskurve.</p>';
-  const werte = l.map(t => t.sekunden), min = Math.min(...werte), max = Math.max(...werte);
+  const amrap = l[0].amrap, pr = proRunde(programm(pid).schritte);
+  const werte = l.map(t => amrap ? t.runden * pr + t.plus : t.sekunden), min = Math.min(...werte), max = Math.max(...werte);
+  const rekord = amrap ? max : min, text = amrap ? w => w : zeit;
   const x = i => 10 + i * 300 / (l.length - 1), y = w => max === min ? 60 : 110 - (w - min) / (max - min) * 100;
-  return `<div class="karte"><div class="zeile grau"><span class="f">Zeiten (unten = schneller)</span><span>${zeit(min)} – ${zeit(max)}</span></div>
-    <svg viewBox="0 0 320 120" width="100%" role="img" aria-label="Verlauf der Zeiten">
+  return `<div class="karte"><div class="zeile grau"><span class="f">${amrap ? 'Wiederholungen (oben = mehr)' : 'Zeiten (unten = schneller)'}</span><span>${text(min)} – ${text(max)}</span></div>
+    <svg viewBox="0 0 320 120" width="100%" role="img" aria-label="Verlauf der Ergebnisse">
     <polyline fill="none" stroke="var(--akzent)" stroke-width="3" stroke-linejoin="round" points="${werte.map((w, i) => x(i) + ',' + y(w)).join(' ')}"/>
-    ${werte.map((w, i) => `<circle cx="${x(i)}" cy="${y(w)}" r="${w === min ? 7 : 4}" fill="${w === min ? '#f59e0b' : 'var(--akzent)'}"/>`).join('')}</svg>
+    ${werte.map((w, i) => `<circle cx="${x(i)}" cy="${y(w)}" r="${w === rekord ? 7 : 4}" fill="${w === rekord ? '#f59e0b' : 'var(--akzent)'}"/>`).join('')}</svg>
     <div class="zeile grau"><span class="f">${datumText(l[0].datum)}</span><span>${datumText(l.at(-1).datum)}</span></div></div>`;
 }
 function konfetti() {
@@ -137,7 +152,10 @@ function letztesProgramm() {
   for (const t of daten.trainings) if (programm(t.programmId) && (!beste || t.datum >= beste.datum)) beste = t;
   return beste ? programm(beste.programmId) : daten.programme[0];
 }
-const info = p => `${p.schritte.length} Schritte · Bestzeit ${bestzeit(p.id) ? zeit(bestzeit(p.id)) : '–'}`;
+const info = p => {
+  const b = bestes(p.id);
+  return p.typ === 'amrap' ? `AMRAP ${p.minuten} min · Rekord ${b ? ergebnis(b) : '–'}` : `${p.schritte.length} Schritte · Bestzeit ${b ? ergebnis(b) : '–'}`;
+};
 
 // ---------- Ansichten ----------
 let ansicht = ['start'];
@@ -206,10 +224,14 @@ const VIEWS = {
   },
 
   editor() {
-    const p = entwurf, opt = sortiert().map(u => `<option value="${u.id}">${u.favorit ? '★ ' : ''}${esc(u.name)}${u.art === 'zeit' ? ' (s)' : ''}</option>`).join('');
+    const p = entwurf, opt = sortiert().filter(u => p.typ !== 'amrap' || u.art === 'wdh').map(u => `<option value="${u.id}">${u.favorit ? '★ ' : ''}${esc(u.name)}${u.art === 'zeit' ? ' (s)' : ''}</option>`).join('');
     app.innerHTML = `${zurueckKnopf('start')}<h1>Programm</h1>
     <label>Name</label><input id="pname" value="${esc(p.name)}" autocomplete="off">
-    <h2>Ablauf (${p.schritte.length})</h2>
+    <label>Art des Programms</label><select id="ptyp" ${trainingsVon(p.id).length ? 'disabled' : ''}>
+      <option value="zeit">So schnell wie möglich (Bestzeit)</option>
+      <option value="amrap" ${p.typ === 'amrap' ? 'selected' : ''}>AMRAP (so viele Runden wie möglich)</option></select>
+    ${p.typ === 'amrap' ? `<label>Dauer in Minuten</label><input id="pmin" type="number" inputmode="numeric" min="1" max="180" value="${esc(p.minuten)}">` : ''}
+    <h2>${p.typ === 'amrap' ? 'Eine Runde' : 'Ablauf'} (${p.schritte.length})</h2>
     ${p.schritte.map((s, i) => `<div class="karte zeile"><div class="f">${i + 1}. ${esc(schrittText(s))}</div>
       <button class="klein" data-a="hoch" data-i="${i}" aria-label="Nach oben">↑</button>
       <button class="klein" data-a="doppeln" data-i="${i}" aria-label="Verdoppeln">⧉</button>
@@ -219,7 +241,7 @@ const VIEWS = {
       <label>Übung</label><select id="su">${opt}</select>
       <label>Wiederholungen bzw. Sekunden</label><input id="sw" type="number" inputmode="numeric" min="1">
       <button class="breit" data-a="schrittNeu">Schritt anhängen</button></div>
-    <div class="karte"><b>Stufen erzeugen</b>
+    <div class="karte" ${p.typ === 'amrap' ? 'hidden' : ''}><b>Stufen erzeugen</b>
       <div class="grau">z. B. 50× alle gewählten Übungen, dann 40× … bis 10×. Reihenfolge wie angetippt.</div>
       ${sortiert().filter(u => u.art === 'wdh').map(u => `<label class="haken"><input type="checkbox" data-stufe="${u.id}">${esc(u.name)} <span class="grau"></span></label>`).join('')}
       <div class="zeile"><div class="f"><label>Von</label><input id="von" type="number" value="50"></div>
@@ -234,17 +256,17 @@ const VIEWS = {
   verlauf(wunsch) {
     const p = programm(wunsch) || letztesProgramm();
     if (!p) { app.innerHTML = `<h1>Verlauf</h1><p class="grau">Noch kein Programm.</p>${leiste('verlauf')}`; return; }
-    const pid = p.id, alle = trainingsVon(pid), best = bestzeit(pid);
+    const pid = p.id, alle = trainingsVon(pid), best = bestes(pid), amrap = p.typ === 'amrap';
     if (kal.pid !== pid) kal = { pid, monat: heute().slice(0, 7), tag: null };
     const l = kal.tag ? alle.filter(t => t.datum === kal.tag) : alle;
     app.innerHTML = `<h1>Verlauf</h1>
     ${daten.programme.length > 1 ? `<div class="chips">${daten.programme.map(x => `<button data-a="geh" data-z="verlauf" data-id="${x.id}" ${x === p ? 'aria-current="true"' : ''}>${esc(x.name)}</button>`).join('')}</div>` : `<h2>${esc(p.name)}</h2>`}
-    <div class="karte"><div class="grau">Bestzeit · ${alle.length} Trainings</div><div class="uhr">${best ? zeit(best) : '–'}</div></div>
+    <div class="karte"><div class="grau">${amrap ? 'Rekord' : 'Bestzeit'} · ${alle.length} Trainings</div><div class="uhr" ${amrap ? 'style="font-size:32px"' : ''}>${best ? ergebnis(best) : '–'}</div></div>
     ${kalender(pid)}
     ${kurve(pid)}
-    <button class="breit" data-a="geh" data-z="nachtragen" data-id="${pid}" style="margin-bottom:10px">+ Zeit nachtragen</button>
+    <button class="breit" data-a="geh" data-z="nachtragen" data-id="${pid}" style="margin-bottom:10px">+ ${amrap ? 'Training' : 'Zeit'} nachtragen</button>
     ${kal.tag ? `<button class="breit" data-a="alleTage" style="margin:0 0 10px">${datumText(kal.tag)} · alle anzeigen</button>` : ''}
-    ${l.map(t => `<div class="karte zeile"><div class="f"><b>${zeit(t.sekunden)}</b>${t.sekunden === best ? ' 🏆' : ''}
+    ${l.map(t => `<div class="karte zeile"><div class="f"><b>${ergebnis(t)}</b>${!besser(best, t) ? ' 🏆' : ''}
       <div class="grau">${datumText(t.datum)}${t.morgens ? ' · morgens' : ''}</div>${t.notiz ? `<div>${esc(t.notiz)}</div>` : ''}</div>
       <button class="klein" data-a="geh" data-z="aendern" data-id="${t.id}" aria-label="Ändern">✎</button>
       <button class="klein rot" data-a="trainingWeg" data-id="${t.id}" aria-label="Löschen">✕</button></div>`).join('')}
@@ -254,12 +276,17 @@ const VIEWS = {
   nachtragen(pid) { formular({ programmId: pid, datum: heute(), morgens: false, notiz: '' }); },
   aendern(tid) { formular({ ...daten.trainings.find(t => t.id === tid) }); },
   fertig() {
-    const best = bestzeit(lauf.programmId);
-    formular({ programmId: lauf.programmId, datum: lauf.datum, sekunden: lauf.ergebnis, morgens: false, notiz: '',
-      zwischen: lauf.zwischen, ablauf: lauf.ablauf, summe: summen(lauf.schritte) }, true);
-    if (best && lauf.ergebnis < best) {
+    const t = { programmId: lauf.programmId, datum: lauf.datum, sekunden: lauf.ergebnis, morgens: false, notiz: '' };
+    if (lauf.amrap) {
+      // Vorschlag: alle abgehakten Übungen der angefangenen Runde
+      Object.assign(t, { amrap: true, runden: lauf.runden, plus: proRunde(lauf.schritte.slice(0, lauf.i)) });
+      return formular(t, true);
+    }
+    const best = bestes(lauf.programmId);
+    formular({ ...t, zwischen: lauf.zwischen, ablauf: lauf.ablauf, summe: summen(lauf.schritte) }, true);
+    if (best && lauf.ergebnis < best.sekunden) {
       $('h1').textContent = '🏆 Neue Bestzeit!';
-      $('.uhr').insertAdjacentHTML('afterend', `<p class="gut">${zeit(best - lauf.ergebnis)} schneller als bisher</p>`);
+      $('.uhr').insertAdjacentHTML('afterend', `<p class="gut">${zeit(best.sekunden - lauf.ergebnis)} schneller als bisher</p>`);
       konfetti();
     }
   },
@@ -271,7 +298,7 @@ const VIEWS = {
       <button class="breit" data-a="export">Sicherung herunterladen</button>
       <label>Sicherung einspielen (ersetzt alle Daten)</label><input type="file" id="datei" accept=".json,.txt,application/json,text/plain"></div>
     <div class="karte"><b>Alte Zeiten übernehmen</b>
-      ${daten.programme.length ? `<label>Programm</label><select id="ip">${daten.programme.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>
+      ${daten.programme.some(p => p.typ !== 'amrap') ? `<label>Programm</label><select id="ip">${daten.programme.filter(p => p.typ !== 'amrap').map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>
       <label>Eine Zeile pro Training: Datum; Zeit; Bemerkung</label>
       <textarea id="it" rows="6" placeholder="03.05.2026; 42:10; gut gelaufen"></textarea>
       <button class="breit" data-a="import">Übernehmen</button>` : '<p class="grau">Lege zuerst ein Programm an.</p>'}</div>`;
@@ -291,10 +318,16 @@ const VIEWS = {
 let inArbeit = null;
 function formular(t, fertig) {
   inArbeit = t;
+  const amrap = programm(t.programmId)?.typ === 'amrap';
+  const ergebnisFeld = amrap
+    ? `<label>Volle Runden</label><input id="fr" type="number" inputmode="numeric" min="0" value="${t.runden ?? ''}">
+       <label>Wiederholungen dazu (angefangene Runde)</label><input id="fp" type="number" inputmode="numeric" min="0" value="${t.plus ?? 0}">`
+    : fertig ? `<div class="uhr">${zeit(t.sekunden)}</div>`
+    : `<label>Zeit (Minuten:Sekunden)</label><input id="fz" value="${t.sekunden ? zeit(t.sekunden) : ''}" placeholder="42:10">`;
   app.innerHTML = `${fertig ? '' : `<button data-a="geh" data-z="verlauf" data-id="${t.programmId}">‹ Zurück</button>`}
-  <h1>${fertig ? 'Geschafft!' : t.id ? 'Training ändern' : 'Zeit nachtragen'}</h1>
+  <h1>${fertig ? (amrap ? 'Zeit ist um!' : 'Geschafft!') : t.id ? 'Training ändern' : 'Nachtragen'}</h1>
   <p class="grau">${esc(programm(t.programmId)?.name)}</p>
-  ${fertig ? `<div class="uhr">${zeit(t.sekunden)}</div>` : `<label>Zeit (Minuten:Sekunden)</label><input id="fz" value="${t.sekunden ? zeit(t.sekunden) : ''}" placeholder="42:10">`}
+  ${ergebnisFeld}
   <label>Datum</label><input id="fd" type="date" value="${t.datum}">
   <label class="haken"><input type="checkbox" id="fm" ${t.morgens ? 'checked' : ''}>Morgens trainiert</label>
   <label>Bemerkung</label><textarea id="fn" rows="3">${esc(t.notiz)}</textarea>
@@ -375,18 +408,24 @@ function starten(pid) {
   // Schritte werden kopiert, damit spätere Änderungen das laufende Workout nicht stören
   lauf = { programmId: pid, zwischen: [], ablauf: ablauf(p.schritte), datum: heute(), start: t, schrittStart: t, pause: null, i: 0,
     schritte: p.schritte.map(s => ({ uebungId: s.uebungId, name: uebung(s.uebungId).name, art: uebung(s.uebungId).art, wert: s.wert })) };
+  if (p.typ === 'amrap') Object.assign(lauf, { amrap: true, dauer: p.minuten * 60, runden: 0 });
   laufSpeichern(); piep(440); sage('Gleich geht’s los: ' + ansage(lauf.schritte[0])); zeige('workout');
 }
 
 function zeichneLauf() {
-  const s = lauf.schritte[lauf.i], n = lauf.schritte[lauf.i + 1], vor = vorlauf() > 0, anzahl = lauf.schritte.length;
+  const s = lauf.schritte[lauf.i], vor = vorlauf() > 0, anzahl = lauf.schritte.length, amrap = lauf.amrap;
+  const n = lauf.schritte[lauf.i + 1] || (amrap ? lauf.schritte[0] : null); // AMRAP beginnt wieder von vorn
   const text = x => x.art === 'zeit' ? `${x.wert} s ${x.name}` : `${x.wert} ${x.name}`;
   // Vergleich mit dem Bestlauf nach dem zuletzt beendeten Schritt
-  const geist = bestLauf(lauf.programmId, lauf.ablauf);
+  const geist = !amrap && bestLauf(lauf.programmId, lauf.ablauf);
   let abstand = '';
   if (geist && lauf.i) {
     const d = Math.round(lauf.zwischen[lauf.i - 1] - geist.zwischen[lauf.i - 1]);
     abstand = `<div class="abstand ${d > 0 ? 'rot' : 'gut'}">${zeit(Math.abs(d))} ${d > 0 ? 'hinter' : 'vor'} deinem Bestlauf</div>`;
+  }
+  if (amrap) {
+    const rekord = bestes(lauf.programmId);
+    if (rekord) abstand = `<div class="abstand">Rekord: ${ergebnis(rekord)}</div>`;
   }
   // Ein Balken je Schritt, bei sehr langen Programmen ein durchgehender
   const balken = anzahl <= 30
@@ -399,7 +438,7 @@ function zeichneLauf() {
       <button class="rund" data-a="ton" aria-label="Sprachansage ${stumm ? 'einschalten' : 'ausschalten'}">${svg(ICON[stumm ? 'stumm' : 'laut'])}</button>
     </div>
     ${balken}
-    <div class="grau">Schritt ${lauf.i + 1} von ${anzahl}</div>
+    <div class="grau">${amrap ? `Runde ${lauf.runden + 1} · Übung` : 'Schritt'} ${lauf.i + 1} von ${anzahl}</div>
     <div class="mitte">
       <div class="riesig ${s.art === 'zeit' ? 'lang' : ''}" id="gross"></div>
       <div class="name">${esc(s.name)}</div>
@@ -407,7 +446,7 @@ function zeichneLauf() {
       ${abstand}
     </div>
     ${lauf.pause ? `<button class="haupt weiter" data-a="pause">Fortsetzen</button>
-      <div class="zeile unten"><button class="f" data-a="zurueck" ${lauf.i ? '' : 'disabled'}>Schritt zurück</button>
+      <div class="zeile unten"><button class="f" data-a="zurueck" ${lauf.i || lauf.runden ? '' : 'disabled'}>Schritt zurück</button>
       <button class="f rot" data-a="abbrechen">Abbrechen</button></div>`
     : `<button class="haupt weiter" data-a="weiter" ${vor ? 'disabled' : ''}>${n ? 'Weiter' : 'Fertig'}</button>`}
   </div>`;
@@ -417,7 +456,7 @@ function zeichneLauf() {
 
 function anzeige() {
   const s = lauf.schritte[lauf.i], v = vorlauf();
-  $('#uhr').textContent = zeit(gesamt());
+  $('#uhr').textContent = zeit(lauf.amrap ? Math.ceil(lauf.dauer - gesamt()) : gesamt()); // AMRAP zählt rückwärts
   $('#gross').textContent = v > 0 ? Math.ceil(v) : s.art === 'zeit' ? zeit(Math.ceil(s.wert - imSchritt())) : s.wert;
 }
 
@@ -427,6 +466,12 @@ function tick() {
   if (v > 0) {
     const c = Math.ceil(v); if (c <= 3 && c !== letztePiep) { letztePiep = c; piep(440); }
   } else if (app.dataset.vor) { piep(1100, 0.4); return zeichneLauf(); }
+  else if (lauf.amrap) {
+    const rest = lauf.dauer - gesamt();
+    if (rest <= 0) return amrapEnde();
+    if (rest <= 60 && lauf.dauer > 60 && !lauf.minute) { lauf.minute = true; laufSpeichern(); sage('Noch eine Minute'); }
+    const c = Math.ceil(rest); if (c <= 3 && c !== letztePiep) { letztePiep = c; piep(); }
+  }
   else if (s.art === 'zeit') {
     const rest = s.wert - imSchritt();
     if (rest <= 0) { piep(1100, 0.4); return weiter(); } // Zeitübung: automatisch weiter
@@ -435,8 +480,17 @@ function tick() {
   anzeige();
 }
 
+function amrapEnde() {
+  lauf.ergebnis = lauf.dauer; laufSpeichern(); wachEnde(); frageSchliessen(); piep(1100, 0.8); sage('Zeit ist um!'); zeige('fertig');
+}
+
 function weiter() {
   letztePiep = null;
+  if (lauf.amrap) {
+    if (gesamt() >= lauf.dauer) return amrapEnde();
+    if (++lauf.i === lauf.schritte.length) { lauf.i = 0; lauf.runden++; }
+    laufSpeichern(); zeichneLauf(); return sage(ansage(lauf.schritte[lauf.i]));
+  }
   lauf.zwischen[lauf.i] = gesamt(); // Zwischenzeit merken
   if (lauf.i === lauf.schritte.length - 1) {
     lauf.ergebnis = Math.max(1, Math.round(gesamt()));
@@ -449,7 +503,10 @@ function weiter() {
 // Verlauf neu zeichnen, ohne nach oben zu springen
 function neuZeichnen() { const y = window.scrollY; VIEWS.verlauf(kal.pid); window.scrollTo(0, y); }
 let entwurf = null;
-const merkeName = () => { entwurf.name = $('#pname').value; };
+const merkeName = () => {
+  entwurf.name = $('#pname').value; entwurf.typ = $('#ptyp').value;
+  if ($('#pmin')) entwurf.minuten = +$('#pmin').value;
+};
 function editorNeu() { const y = window.scrollY; VIEWS.editor(); window.scrollTo(0, y); }
 
 const AKTION = {
@@ -507,6 +564,10 @@ const AKTION = {
     merkeName(); entwurf.name = entwurf.name.trim();
     if (!entwurf.name) return alert('Bitte einen Namen eingeben.');
     if (!entwurf.schritte.length) return alert('Bitte mindestens einen Schritt anhängen.');
+    if (entwurf.typ === 'amrap') {
+      if (!(entwurf.minuten >= 1 && entwurf.minuten <= 180)) return alert('Bitte eine Dauer zwischen 1 und 180 Minuten eingeben.');
+      if (entwurf.schritte.some(x => uebung(x.uebungId).art === 'zeit')) return alert('Beim AMRAP gehen nur Übungen mit Wiederholungen. Bitte die Zeitübungen entfernen.');
+    }
     const i = daten.programme.findIndex(p => p.id === entwurf.id);
     i < 0 ? daten.programme.push(entwurf) : daten.programme[i] = entwurf;
     speichern(); zeige('start');
@@ -529,7 +590,8 @@ const AKTION = {
   },
   weiter() { if (!lauf.pause && vorlauf() <= 0 && Date.now() - lauf.schrittStart > 600) weiter(); }, // Schutz vor Doppeltippen
   zurueck() {
-    if (!lauf.i) return;
+    if (!lauf.i && !lauf.runden) return;
+    if (!lauf.i) { lauf.runden--; lauf.i = lauf.schritte.length; } // zurück in die vorige Runde
     lauf.i--; lauf.zwischen.length = lauf.i; lauf.schrittStart = jetzt(); letztePiep = null; laufSpeichern(); zeichneLauf(); sage(ansage(lauf.schritte[lauf.i]));
   },
   pause() {
@@ -543,18 +605,27 @@ const AKTION = {
   verwerfen() { if (confirm('Diese Zeit wirklich nicht speichern?')) { lauf = null; laufSpeichern(); zeige('start'); } },
   trainingSpeichern() {
     const t = inArbeit, warFertig = ansicht[0] === 'fertig';
-    if (!warFertig) { t.sekunden = zeitLesen($('#fz').value); if (!t.sekunden) return alert('Zeit bitte als Minuten:Sekunden eingeben, z. B. 42:10.'); }
+    const p = programm(t.programmId), amrap = p.typ === 'amrap';
+    if (!amrap && !warFertig) { t.sekunden = zeitLesen($('#fz').value); if (!t.sekunden) return alert('Zeit bitte als Minuten:Sekunden eingeben, z. B. 42:10.'); }
     if (!$('#fd').value) return alert('Bitte ein Datum wählen.');
+    const vorher = bestes(t.programmId);
+    if (amrap) {
+      const runden = Number($('#fr').value || NaN), plus = Number($('#fp').value || 0), je = proRunde(p.schritte);
+      if (!(Number.isInteger(runden) && runden >= 0 && Number.isInteger(plus) && plus >= 0)) return alert('Bitte Runden und Wiederholungen als Zahlen eingeben.');
+      if (plus >= je) return alert(`Eine Runde hat ${je} Wiederholungen. Bitte volle Runden oben mitzählen.`);
+      Object.assign(t, { amrap: true, runden, plus, sekunden: t.sekunden || p.minuten * 60, summe: amrapSummen(p.schritte, runden, plus) });
+    }
     Object.assign(t, { datum: $('#fd').value, morgens: $('#fm').checked, notiz: $('#fn').value.trim() });
     if (t.id) daten.trainings[daten.trainings.findIndex(x => x.id === t.id)] = t;
     else daten.trainings.push({ summe: summen(programm(t.programmId).schritte), ...t, id: id() });
     speichern(); kal = { pid: t.programmId, monat: t.datum.slice(0, 7), tag: null };
     if (warFertig) { lauf = null; laufSpeichern(); }
+    if (amrap && warFertig && vorher && besser(t, vorher)) konfetti();
     zeige('verlauf', t.programmId);
   },
   trainingWeg(b) {
     const t = daten.trainings.find(x => x.id === b.dataset.id);
-    if (confirm(`Training vom ${datumText(t.datum)} (${zeit(t.sekunden)}) löschen?`)) {
+    if (confirm(`Training vom ${datumText(t.datum)} (${ergebnis(t)}) löschen?`)) {
       daten.trainings = daten.trainings.filter(x => x !== t); speichern(); zeige('verlauf', t.programmId);
     }
   },
@@ -602,6 +673,11 @@ async function einspielen(e) {
 app.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
   if (b && !b.disabled) { AKTION[b.dataset.a](b); verlaufMerken(); }
+});
+// Art des Programms gewechselt: Editor neu aufbauen
+app.addEventListener('change', e => {
+  if (e.target.id !== 'ptyp') return;
+  merkeName(); if (entwurf.typ === 'amrap') entwurf.minuten ||= 10; editorNeu();
 });
 // Reihenfolge der angehakten Übungen für „Stufen erzeugen“ merken
 let stufenWahl = [];
